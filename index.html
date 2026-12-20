@@ -1,0 +1,498 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dangerous Catch</title>
+
+<style>
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    min-height: 100vh;
+    background: #102c38;
+    color: white;
+    font-family: Arial, sans-serif;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+}
+
+.game-container {
+    width: min(900px, 100%);
+    text-align: center;
+}
+
+h1 {
+    font-size: clamp(2rem, 6vw, 3.5rem);
+    margin: 0 0 8px;
+    color: #a5f3c0;
+    letter-spacing: 3px;
+    text-shadow: 3px 3px #163d38;
+}
+
+.subtitle {
+    color: #b8d8d4;
+    margin-bottom: 20px;
+}
+
+.hud {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: #193f48;
+    padding: 14px 20px;
+    border-radius: 12px 12px 0 0;
+    font-weight: bold;
+}
+
+#score {
+    color: #a5f3c0;
+    font-size: 1.3rem;
+}
+
+canvas {
+    display: block;
+    width: 100%;
+    background: #187c91;
+    border: 4px solid #193f48;
+    border-top: 0;
+    touch-action: none;
+    cursor: crosshair;
+}
+
+.controls {
+    background: #193f48;
+    padding: 16px;
+    border-radius: 0 0 12px 12px;
+    color: #d0e7e1;
+    font-size: 14px;
+}
+
+button {
+    background: #7ed9a2;
+    color: #123b32;
+    border: none;
+    padding: 13px 30px;
+    font-size: 16px;
+    font-weight: bold;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: 0.2s;
+}
+
+button:hover {
+    background: #a5f3c0;
+    transform: scale(1.04);
+}
+
+.overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(7, 30, 38, 0.83);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    padding: 20px;
+    text-align: center;
+}
+
+.overlay h2 {
+    color: #a5f3c0;
+    font-size: clamp(2rem, 6vw, 3rem);
+    margin: 0 0 12px;
+}
+
+.overlay p {
+    line-height: 1.6;
+    max-width: 400px;
+}
+
+.canvas-wrapper {
+    position: relative;
+}
+
+.hidden {
+    display: none;
+}
+</style>
+</head>
+
+<body>
+
+<div class="game-container">
+
+    <h1>DANGEROUS CATCH</h1>
+    <div class="subtitle">Welcome to the pond. Watch your head!</div>
+
+    <div class="hud">
+        <span>🪰 FLIES CAUGHT</span>
+        <span id="score">0 / 100</span>
+        <span>🦅 HAWKS: 2</span>
+    </div>
+
+    <div class="canvas-wrapper">
+        <canvas id="game" width="800" height="600"></canvas>
+
+        <div class="overlay" id="overlay">
+            <h2 id="overlay-title">Dangerous Catch</h2>
+            <p id="overlay-text">
+                You're a hungry frog in a dangerous pond.
+                Catch 100 flies while avoiding the hungry hawks!
+                <br><br>
+                Move your mouse or finger to control the frog.
+            </p>
+            <button id="start-button">START GAME</button>
+        </div>
+    </div>
+
+    <div class="controls">
+        🐸 Move your mouse or finger to control the frog.
+        Catch flies, avoid hawks, and survive!
+    </div>
+
+</div>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+const scoreDisplay = document.getElementById("score");
+const overlay = document.getElementById("overlay");
+const overlayTitle = document.getElementById("overlay-title");
+const overlayText = document.getElementById("overlay-text");
+const startButton = document.getElementById("start-button");
+
+const WIDTH = 800;
+const HEIGHT = 600;
+
+let frog;
+let flies = [];
+let hawks = [];
+let score = 0;
+let state = "menu";
+let animationFrame;
+
+function random(min, max) {
+    return Math.random() * (max - min) + min;
+}
+
+function distance(a, b) {
+    return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+function makeFly() {
+    return {
+        x: random(30, 770),
+        y: random(30, 570),
+        vx: random(-2.5, 2.5),
+        vy: random(-2.5, 2.5),
+        radius: 8
+    };
+}
+
+function makeHawk() {
+    let x, y;
+
+    do {
+        x = random(100, 700);
+        y = random(50, 500);
+    } while (Math.hypot(x - 400, y - 300) < 150);
+
+    return {
+        x, y,
+        dx: Math.random() < 0.5 ? -1 : 1,
+        dy: Math.random() < 0.5 ? -1 : 1,
+        speed: 2,
+        diving: false,
+        cooldown: 0
+    };
+}
+
+function resetGame() {
+    score = 0;
+
+    frog = {
+        x: 400,
+        y: 300,
+        radius: 19
+    };
+
+    flies = Array.from({length: 10}, makeFly);
+    hawks = Array.from({length: 2}, makeHawk);
+
+    scoreDisplay.textContent = "0 / 100";
+    state = "playing";
+    overlay.classList.add("hidden");
+}
+
+function endGame(won) {
+    state = won ? "win" : "gameover";
+
+    overlayTitle.textContent = won
+        ? "YOU WIN!"
+        : "GAME OVER";
+
+    overlayText.textContent = won
+        ? "You've caught 100 flies! The pond is yours. Congratulations!"
+        : "The hawks got you! The pond is more dangerous than it looks. Try again!";
+
+    startButton.textContent = "PLAY AGAIN";
+    overlay.classList.remove("hidden");
+}
+
+function movePointer(e) {
+    const rect = canvas.getBoundingClientRect();
+
+    const scaleX = WIDTH / rect.width;
+    const scaleY = HEIGHT / rect.height;
+
+    frog.x = Math.max(20, Math.min(780,
+        (e.clientX - rect.left) * scaleX));
+
+    frog.y = Math.max(20, Math.min(580,
+        (e.clientY - rect.top) * scaleY));
+}
+
+canvas.addEventListener("pointermove", e => {
+    if (state === "playing") movePointer(e);
+});
+
+canvas.addEventListener("pointerdown", e => {
+    if (state === "playing") {
+        movePointer(e);
+    }
+});
+
+startButton.addEventListener("click", () => {
+    resetGame();
+});
+
+function drawPond() {
+    const gradient = ctx.createLinearGradient(0, 0, 800, 600);
+    gradient.addColorStop(0, "#238ba0");
+    gradient.addColorStop(1, "#105b70");
+
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+    // Water ripples
+    ctx.strokeStyle = "rgba(190,240,240,0.12)";
+    ctx.lineWidth = 2;
+
+    for (let i = 0; i < 35; i++) {
+        const x = (i * 137) % WIDTH;
+        const y = (i * 83) % HEIGHT;
+
+        ctx.beginPath();
+        ctx.ellipse(x, y, 15, 5, 0, 0, Math.PI * 2);
+        ctx.stroke();
+    }
+
+    // Lily pads
+    const pads = [
+        [100, 110], [690, 120], [170, 490],
+        [650, 470], [390, 100], [450, 530]
+    ];
+
+    pads.forEach(([x, y]) => {
+        ctx.fillStyle = "#287d4b";
+        ctx.beginPath();
+        ctx.arc(x, y, 27, 0.2, Math.PI * 1.9);
+        ctx.lineTo(x, y);
+        ctx.fill();
+
+        ctx.strokeStyle = "#55a76d";
+        ctx.stroke();
+    });
+
+    // Pond decorations
+    ctx.fillStyle = "#32764a";
+
+    for (let i = 0; i < 15; i++) {
+        const x = (i * 67) % WIDTH;
+        ctx.fillRect(x, 0, 3, 25 + (i % 4) * 7);
+        ctx.fillRect(x, 575, 3, 25);
+    }
+}
+
+function drawFly(fly) {
+    ctx.fillStyle = "#161b20";
+    ctx.beginPath();
+    ctx.arc(fly.x, fly.y, fly.radius, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Wings
+    ctx.fillStyle = "rgba(220,250,255,0.8)";
+
+    ctx.beginPath();
+    ctx.ellipse(fly.x - 6, fly.y - 7, 5, 3, -0.5, 0, Math.PI * 2);
+    ctx.ellipse(fly.x + 6, fly.y - 7, 5, 3, 0.5, 0, Math.PI * 2);
+    ctx.fill();
+}
+
+function drawFrog() {
+    ctx.save();
+    ctx.translate(frog.x, frog.y);
+
+    // Shadow
+    ctx.fillStyle = "rgba(0,0,0,0.2)";
+    ctx.beginPath();
+    ctx.ellipse(0, 15, 23, 9, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Body
+    ctx.fillStyle = "#65c75c";
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 21, 19, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Eyes
+    ctx.fillStyle = "#83e477";
+    ctx.beginPath();
+    ctx.arc(-11, -13, 8, 0, Math.PI * 2);
+    ctx.arc(11, -13, 8, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#111";
+    ctx.beginPath();
+    ctx.arc(-11, -13, 3, 0, Math.PI * 2);
+    ctx.arc(11, -13, 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Smile
+    ctx.strokeStyle = "#205d30";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 2, 9, 0.2, Math.PI - 0.2);
+    ctx.stroke();
+
+    ctx.restore();
+}
+
+function drawHawk(hawk) {
+    ctx.save();
+    ctx.translate(hawk.x, hawk.y);
+
+    const angle = Math.atan2(
+        hawk.diving ? frog.y - hawk.y : hawk.dy,
+        hawk.diving ? frog.x - hawk.x : hawk.dx
+    );
+
+    ctx.rotate(angle);
+
+    ctx.fillStyle = "#70432d";
+    ctx.beginPath();
+    ctx.moveTo(20, 0);
+    ctx.lineTo(-17, -17);
+    ctx.lineTo(-9, 0);
+    ctx.lineTo(-17, 17);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = "#e6bc76";
+    ctx.beginPath();
+    ctx.arc(5, 0, 5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+}
+
+function updateFly(fly) {
+    fly.x += fly.vx;
+    fly.y += fly.vy;
+
+    if (fly.x < 10 || fly.x > 790) fly.vx *= -1;
+    if (fly.y < 10 || fly.y > 590) fly.vy *= -1;
+}
+
+function updateHawk(hawk) {
+    const dx = frog.x - hawk.x;
+    const dy = frog.y - hawk.y;
+    const dist = Math.hypot(dx, dy);
+
+    if (dist < 200 && hawk.cooldown <= 0) {
+        hawk.diving = true;
+    }
+
+    if (hawk.diving) {
+        if (dist > 0) {
+            hawk.x += dx / dist * 4;
+            hawk.y += dy / dist * 4;
+        }
+
+        if (dist < 10 || dist > 400) {
+            hawk.diving = false;
+            hawk.cooldown = 60;
+            hawk.dx = Math.random() < 0.5 ? -1 : 1;
+            hawk.dy = Math.random() < 0.5 ? -1 : 1;
+        }
+    } else {
+        hawk.cooldown--;
+
+        hawk.x += hawk.dx * 2;
+        hawk.y += hawk.dy * 2;
+
+        if (hawk.x < 25 || hawk.x > 775) hawk.dx *= -1;
+        if (hawk.y < 25 || hawk.y > 575) hawk.dy *= -1;
+
+        hawk.x = Math.max(25, Math.min(775, hawk.x));
+        hawk.y = Math.max(25, Math.min(575, hawk.y));
+    }
+}
+
+function update() {
+    if (state !== "playing") return;
+
+    flies.forEach(fly => {
+        updateFly(fly);
+
+        if (distance(frog, fly) < frog.radius + fly.radius) {
+            score++;
+
+            fly.x = random(30, 770);
+            fly.y = random(30, 570);
+
+            scoreDisplay.textContent = score + " / 100";
+
+            if (score >= 100) {
+                endGame(true);
+            }
+        }
+    });
+
+    hawks.forEach(hawk => {
+        updateHawk(hawk);
+
+        if (distance(frog, hawk) < 30) {
+            endGame(false);
+        }
+    });
+}
+
+function draw() {
+    drawPond();
+
+    flies.forEach(drawFly);
+    hawks.forEach(drawHawk);
+
+    if (frog) drawFrog();
+}
+
+function loop() {
+    update();
+    draw();
+    animationFrame = requestAnimationFrame(loop);
+}
+
+loop();
+
+</script>
+</body>
+</html>
